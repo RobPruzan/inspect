@@ -1,0 +1,311 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- fixme: placeholder copy -->
+<title>Inspect</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.muted{color:var(--muted-foreground)}
+.small{font-size:.86em}
+#app{display:flex;flex-direction:column;gap:22px;padding:4px 2px}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tab{display:grid;grid-template-columns:1fr auto;align-items:end;gap:2px 12px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);min-width:0}
+.tab:hover{border-color:var(--muted-foreground)}
+.tab[aria-selected=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tab .big{font-size:1.9em;line-height:1.15;font-weight:600}
+.tab svg{width:88px;height:34px;display:block;overflow:visible}
+.tab .note{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .note.warn::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--warning);margin-right:.45em}
+.tab .note.bad::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:var(--destructive);margin-right:.45em}
+polyline{fill:none;stroke:var(--muted-foreground);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+[aria-selected=true] polyline{stroke:var(--accent);stroke-width:2}
+#say{font-size:1.15em;margin:0 0 12px;text-wrap:balance}
+#say b{font-weight:600}
+#barwrap{position:relative;padding-bottom:24px}
+#bar{position:relative;height:28px;border-radius:4px;background:color-mix(in srgb,var(--foreground) 7%,transparent)}
+.seg{position:absolute;top:0;height:28px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--foreground) 24%,var(--background));transition:left .5s,width .5s;padding:0 8px;line-height:28px;white-space:nowrap;font-size:.86em}
+.seg.rest{background:color-mix(in srgb,var(--foreground) 13%,var(--background));cursor:default}
+.seg.hot{background:var(--accent);color:var(--background)}
+#limit{position:absolute;top:-5px;height:38px;border-left:2px solid var(--foreground);transition:left .5s}
+#limitText{position:absolute;top:35px;white-space:nowrap;transition:left .5s}
+#zero{position:absolute;top:35px;left:0}
+.row,.head,.proc{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 84px;gap:0 12px;align-items:center}
+.head{padding:0 10px 6px;border-bottom:1px solid var(--border)}
+.head button,.num{text-align:right;font-variant-numeric:tabular-nums}
+.head button[aria-pressed=true]{color:var(--foreground);font-weight:600}
+.row{position:relative;width:100%;padding:7px 10px;border-radius:4px}
+.row .meter{position:absolute;left:0;top:2px;bottom:2px;border-radius:4px;background:color-mix(in srgb,var(--accent) 17%,transparent);transition:width .5s;pointer-events:none}
+.row>span{position:relative}
+.row:hover,.row.hot{background:color-mix(in srgb,var(--foreground) 7%,transparent)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.num{color:var(--muted-foreground)}
+.num.on{color:var(--foreground);font-weight:600}
+.procs{padding:2px 0 10px}
+.proc{padding:3px 10px 3px 28px;font-size:.92em}
+#more{padding:8px 10px}
+#notice{margin:0;padding:10px 0}
+@media(max-width:560px){.tab svg{display:none}.tab{padding:10px}.tab .big{font-size:1.4em}.row,.head,.proc{grid-template-columns:minmax(0,1fr) 58px 66px 58px;gap:0 6px}}
+html[data-fullscreen] #app{height:var(--screen-height);padding:20px 24px}
+html[data-fullscreen] #listwrap{flex:1;min-height:0;overflow:auto}
+html[data-fullscreen] .head{position:sticky;top:0;background:var(--background);z-index:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<p id="notice" class="muted" role="status"></p>
+<div id="app" hidden>
+  <div id="tabs" role="tablist"></div>
+  <section>
+    <p id="say"></p>
+    <div id="barwrap"><div id="bar"></div><span id="zero" class="small muted">0</span><i id="limit"></i><span id="limitText" class="small muted"></span></div>
+  </section>
+  <section id="listwrap">
+    <div class="head small muted" id="head"></div>
+    <div id="list"></div>
+    <button id="more" class="small muted"></button>
+  </section>
+</div>
+
+<script type="pixelcode/backend">
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+const local = homedir() + "/.bun/bin/bun";
+const child = spawn(existsSync(local) ? local : "bun", ["src/sampler.ts"], { stdio: ["ignore", "pipe", "pipe"] });
+let last = null, failed = null, err = "";
+child.stderr.on("data", (d) => { err = (err + d).slice(-400); });
+const fail = (why) => { failed = why; page.send("failed", why); };
+child.on("error", (e) => fail(e.message));
+child.on("exit", (code) => fail(err.trim() || "exit code " + code));
+createInterface({ input: child.stdout }).on("line", (line) => { last = JSON.parse(line); page.send("sample", last); });
+process.on("exit", () => child.kill());
+page.on("latest", () => ({ last, failed }));
+</script>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const GB = 2 ** 30;
+const bytes = (n) => n >= 10 * GB ? (n / GB).toFixed(0) + " GB" : n >= GB ? (n / GB).toFixed(1) + " GB" : Math.round(n / 2 ** 20) + " MB";
+const pct = (n) => n >= 10 ? Math.round(n) + "%" : n >= 0.05 ? n.toFixed(1) + "%" : "0%";
+const KEYS = ["cpu", "mem", "gpu"];
+// fixme: placeholder copy
+const LABEL = { cpu: "CPU", mem: "Memory", gpu: "GPU" };
+const show = (k, n) => k === "mem" ? bytes(n) : pct(n);
+
+let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null;
+const smooth = new Map(), history = { cpu: [], mem: [], gpu: [] };
+const rows = new Map(), segs = new Map(), tabs = {}, heads = {};
+
+for (const k of KEYS) {
+  const t = el("button", "tab"); t.setAttribute("role", "tab");
+  t.append(el("span", "muted", LABEL[k]), el("span"), el("span", "big"));
+  t.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 88 34" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg>');
+  t.append(el("span", "note small muted"));
+  t.onclick = () => pick(k);
+  tabs[k] = t; $("tabs").append(t);
+}
+// fixme: placeholder copy
+$("head").append(el("span", "", "App"));
+for (const k of KEYS) { const b = el("button", "", LABEL[k]); b.onclick = () => pick(k); heads[k] = b; $("head").append(b); }
+function pick(k) { key = k; frozen = null; for (const e of segs.values()) e.remove(); segs.clear(); draw(); }
+$("more").onclick = () => { all = !all; draw(); };
+// Rows hold still while the pointer is on them so they can be read and clicked
+$("list").onpointerenter = () => { frozen = ranked().map((a) => a.name); };
+$("list").onpointerleave = () => { frozen = null; setHot(null); draw(); };
+
+function setHot(name) {
+  hot = name;
+  const lead = hot ?? ranked()[0]?.name;
+  for (const [n, s] of segs) s.classList.toggle("hot", n === lead);
+  for (const [n, r] of rows) r.btn.classList.toggle("hot", n === hot);
+}
+
+function ranked() {
+  const list = [...sample.apps].sort((a, b) => b[key] - a[key]);
+  if (!frozen) return list;
+  const at = new Map(frozen.map((n, i) => [n, i]));
+  return list.sort((a, b) => (at.get(a.name) ?? 1e9) - (at.get(b.name) ?? 1e9));
+}
+
+function accept(s) {
+  // Average CPU and GPU over a few samples so the ranking doesn't flicker
+  for (const a of s.apps) {
+    const was = smooth.get(a.name);
+    if (was) for (const k of ["cpu", "gpu"]) {
+      const raw = a[k];
+      a[k] = (was[k] + raw) / 2;
+      // Scale its processes too, so they never add up to more than the app
+      if (raw > 0) for (const p of a.procs) p[k] *= a[k] / raw;
+    }
+  }
+  smooth.clear();
+  for (const a of s.apps) smooth.set(a.name, { cpu: a.cpu, gpu: a.gpu });
+  s.sum = Object.fromEntries(KEYS.map((k) => [k, s.apps.reduce((t, a) => t + a[k], 0)]));
+  // The driver's own GPU figure is instantaneous and jumps, so use measured GPU time
+  s.used = { cpu: s.cpu.used, mem: s.mem.used, gpu: Math.min(100, s.sum.gpu) };
+  s.full = { cpu: 100, mem: s.mem.total, gpu: 100 };
+  for (const k of KEYS) { history[k].push(s.used[k] / s.full[k]); if (history[k].length > 60) history[k].shift(); }
+  sample = s;
+  $("notice").hidden = true; $("app").hidden = false;
+  draw();
+}
+
+function notes(s) {
+  const swapped = s.mem.swap > GB;
+  // fixme: placeholder copy
+  const pressure = { 2: "Under pressure", 4: "Critically low" }[s.mem.pressure];
+  return {
+    // fixme: placeholder copy
+    cpu: [`${(s.used.cpu / 100 * s.cpu.cores.length).toFixed(1)} of ${s.cpu.cores.length} cores in use`, s.used.cpu > 90 ? "warn" : ""],
+    // fixme: placeholder copy
+    mem: [[pressure, swapped ? `${bytes(s.mem.swap)} swapped to disk` : `of ${bytes(s.mem.total)}`].filter(Boolean).join(", "), s.mem.pressure === 4 ? "bad" : pressure || s.mem.swap > s.mem.total / 2 ? "warn" : ""],
+    // fixme: placeholder copy
+    gpu: [`${bytes(s.gpu.mem)} of memory in use`, s.used.gpu > 90 ? "warn" : ""],
+  };
+}
+
+function draw() {
+  const s = sample; if (!s) return;
+  const note = notes(s);
+  for (const k of KEYS) {
+    const t = tabs[k];
+    t.setAttribute("aria-selected", k === key);
+    t.querySelector(".big").textContent = Math.round(s.used[k] / s.full[k] * 100) + "%";
+    const n = t.querySelector(".note"); n.textContent = note[k][0]; n.title = note[k][0]; n.className = "note small muted " + note[k][1];
+    const h = history[k];
+    t.querySelector("polyline").setAttribute("points", h.map((v, i) => `${88 - (h.length - 1 - i) * 88 / 59},${33 - Math.min(1, v) * 32}`).join(" "));
+    heads[k].setAttribute("aria-pressed", k === key);
+  }
+  const list = ranked();
+  const top = [...s.apps].sort((a, b) => b[key] - a[key])[0];
+  drawSentence(s, top); drawBar(s, list); drawList(list);
+  setHot(hot);
+}
+
+function drawSentence(s, top) {
+  const b = el("b", "", top.name);
+  // fixme: placeholder copy
+  if (key === "mem") $("say").replaceChildren(b, ` is holding ${bytes(top.mem)}. `, s.sum.mem > s.mem.total
+    ? `Together your apps want ${bytes(s.sum.mem)}, but this Mac has ${bytes(s.mem.total)}.`
+    : `Your apps fit in this Mac's ${bytes(s.mem.total)}.`);
+  // fixme: placeholder copy
+  else if (top[key] < 1) $("say").replaceChildren(`Nothing is using much ${LABEL[key]} right now.`);
+  // fixme: placeholder copy
+  else $("say").replaceChildren(b, ` is using the most ${LABEL[key]}: ${pct(top[key])} of the whole ${key === "cpu" ? "machine" : "GPU"}.`);
+}
+
+function drawBar(s, list) {
+  const scale = Math.max(s.full[key], s.sum[key]);
+  const W = $("bar").clientWidth;
+  const parts = [];
+  let small = 0, smallCount = 0;
+  for (const a of [...list].sort((x, y) => y[key] - x[key])) {
+    if (parts.length < 8 && a[key] / scale > 0.015) parts.push({ id: a.name, label: a.name, v: a[key] });
+    else { small += a[key]; smallCount++; }
+  }
+  // fixme: placeholder copy
+  parts.push({ id: "\0small", label: `${smallCount} smaller`, v: small, rest: true });
+  // fixme: placeholder copy
+  parts.push({ id: "\0rest", label: key === "cpu" ? "Kernel and short-lived processes" : "System", v: Math.max(0, s.used[key] - s.sum[key]), rest: true });
+  const seen = new Set();
+  let x = 0;
+  for (const p of parts) {
+    const w = p.v / scale * W;
+    if (w < 3) { x += w; continue; }
+    seen.add(p.id);
+    let e = segs.get(p.id);
+    if (!e) {
+      e = el(p.rest ? "span" : "button", "seg" + (p.rest ? " rest" : ""));
+      if (!p.rest) {
+        e.onpointerenter = () => setHot(p.id);
+        e.onpointerleave = () => setHot(null);
+        e.onclick = () => { open = open === p.id ? null : p.id; draw(); };
+      }
+      segs.set(p.id, e); $("bar").append(e);
+    }
+    e.style.left = x + "px"; e.style.width = w - 2 + "px";
+    e.title = `${p.label}: ${show(key, p.v)}`; e.setAttribute("aria-label", e.title);
+    const fits = measure(p.label) + 18 < w;
+    e.textContent = fits ? p.label : ""; e.style.padding = fits ? "" : "0";
+    x += w;
+  }
+  for (const [id, e] of segs) if (!seen.has(id)) { e.remove(); segs.delete(id); }
+  const at = s.full[key] / scale * W;
+  // fixme: placeholder copy
+  const text = key === "mem" ? `${bytes(s.mem.total)} installed` : "100%";
+  $("limitText").textContent = text;
+  $("limit").hidden = at >= W - 1;
+  $("limit").style.left = at - 1 + "px";
+  const tw = $("limitText").offsetWidth;
+  $("limitText").style.left = Math.max(20, Math.min(W - tw, at - tw / 2)) + "px";
+}
+const ctx = document.createElement("canvas").getContext("2d");
+function measure(text) {
+  const f = getComputedStyle($("bar"));
+  ctx.font = `${parseFloat(f.fontSize) * 0.86}px ${f.fontFamily}`;
+  return ctx.measureText(text).width;
+}
+
+function cells(into, item) {
+  KEYS.forEach((k, i) => { into[i].textContent = show(k, item[k]); into[i].className = "num" + (k === key ? " on" : ""); });
+}
+function drawList(list) {
+  const LIMIT = 10;
+  const shown = all ? list : list.slice(0, LIMIT);
+  if (open && !shown.some((a) => a.name === open)) { const a = list.find((x) => x.name === open); if (a) shown.push(a); }
+  const max = Math.max(...list.map((a) => a[key]), key === "mem" ? 1 : 5);
+  const names = new Set(shown.map((a) => a.name));
+  for (const [n, r] of rows) if (!names.has(n)) { r.box.remove(); rows.delete(n); }
+  shown.forEach((a, i) => {
+    let r = rows.get(a.name);
+    if (!r) {
+      const box = el("div"), btn = el("button", "row"), meter = el("i", "meter"), name = el("span", "name"), count = el("span", "muted small");
+      const nums = KEYS.map(() => el("span", "num"));
+      name.append(a.name, " ", count);
+      btn.append(meter, name, ...nums);
+      btn.onclick = () => { open = open === a.name ? null : a.name; draw(); };
+      btn.onpointerenter = () => setHot(a.name);
+      const procs = el("div", "procs");
+      box.append(btn, procs);
+      r = { box, btn, meter, count, nums, procs }; rows.set(a.name, r);
+    }
+    // fixme: placeholder copy
+    r.count.textContent = a.count > 1 ? `${a.count} processes` : "";
+    r.meter.style.width = a[key] / max * 100 + "%";
+    cells(r.nums, a);
+    const isOpen = open === a.name;
+    r.btn.setAttribute("aria-expanded", isOpen);
+    r.procs.hidden = !isOpen;
+    if (isOpen) {
+      const ps = [...a.procs].sort((x, y) => y[key] - x[key]).slice(0, 6);
+      r.procs.replaceChildren(...ps.map((p) => {
+        const line = el("div", "proc"), name = el("span", "name", p.name + " "), nums = KEYS.map(() => el("span"));
+        name.append(el("span", "muted small", p.pid)); line.append(name, ...nums); cells(nums, p); return line;
+      }));
+      // fixme: placeholder copy
+      if (a.count > ps.length) { const l = el("div", "proc muted", `and ${a.count - ps.length} more`); r.procs.append(l); }
+    }
+    if ($("list").children[i] !== r.box) $("list").insertBefore(r.box, $("list").children[i] ?? null);
+  });
+  $("more").hidden = list.length <= LIMIT;
+  // fixme: placeholder copy
+  $("more").textContent = all ? "Show fewer" : `Show ${list.length - LIMIT} more`;
+}
+
+new ResizeObserver(() => sample && drawBar(sample, ranked())).observe($("bar"));
+const explain = (text) => { $("notice").textContent = text; $("notice").hidden = false; };
+// fixme: placeholder copy
+if (!window.backend) explain("Live data comes from pixelcode. Open this page in a pixelcode chat to see it.");
+else {
+  // fixme: placeholder copy
+  explain("Reading this Mac…");
+  // fixme: placeholder copy
+  const failed = (why) => explain("Live updates stopped: " + why);
+  backend.on("sample", accept);
+  backend.on("failed", failed);
+  backend.onStatus((status, error) => status === "stopped" && failed(error));
+  backend.call("latest").then((r) => { if (r.failed) failed(r.failed); else if (r.last && !sample) accept(r.last); }, (e) => failed(e.message));
+}
+</script>
