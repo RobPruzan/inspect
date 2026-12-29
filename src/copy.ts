@@ -52,6 +52,10 @@ export const COPY = {
   // fixme: placeholder copy
   started: (pid: number, n: number) => (n ? `${pid}, started ${n}` : `${pid}`),
   // fixme: placeholder copy
+  remote: (what: string) => `ssh: ${what}`,
+  // fixme: placeholder copy
+  remoteIdle: "ssh: idle",
+  // fixme: placeholder copy
   itself: "itself",
   // fixme: placeholder copy
   more: (n: number) => `${n} more`,

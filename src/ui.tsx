@@ -88,8 +88,8 @@ function Sentence({ ui: { model, theme, rem } }: { ui: Ui }) {
   const quiet = key !== "mem" && top[key] < 1;
   const rest = key === "mem" ? COPY.holding(top.mem) + (s.sum.mem > s.mem.total ? COPY.over(s.sum.mem, s.mem.total) : COPY.fits(s.mem.total)) : quiet ? COPY.quiet(COPY.label[key]) : COPY.most(key, top[key]);
   return (
-    <Text style={{ fontSize: rem * 1.12, color: theme.fg, selectable: false }} spans={quiet ? [] : [{ start: 0, end: Buffer.byteLength(top.name), bold: true, color: theme.fg }]}>
-      {quiet ? rest : top.name + rest}
+    <Text style={{ fontSize: rem * 1.12, color: theme.fg, selectable: false }} spans={quiet ? [] : [{ start: 0, end: Buffer.byteLength(top.title), bold: true, color: theme.fg }]}>
+      {quiet ? rest : top.title + rest}
     </Text>
   );
 }

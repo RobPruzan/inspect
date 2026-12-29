@@ -23,12 +23,18 @@ const run = (cmd: string, args: string[]) =>
     execFile(cmd, args, { maxBuffer: 64 << 20 }, (_e, out) => resolve(out ?? "")),
   );
 
+// The group of every process that carries an SSH connection
+export const SSH = "sshd";
+
 type Info = { ppid: number; path: string; exe: string; label: string; group: string };
 type Usage = { cpuMs: number; mem: number };
 const infos = new Map<number, Info>();
 
 const RUNTIMES = /^(node|bun|deno|python[\d.]*|ruby|java)$/i;
 const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)$/;
+const SCRIPT_SHELL = /^(zsh|bash|sh|fish)$/;
+// macOS renames these as a connection goes along: "sshd-session: rob [postauth]", "sshd-session: rob@ttys003"
+const SSH_SESSION = /^sshd(?:-session|-auth|:)/;
 const SHELLS = /^-?(zsh|bash|sh|fish|login)$/;
 
 function scriptName(args: string) {
@@ -36,7 +42,7 @@ function scriptName(args: string) {
   const at = rest.findIndex((a) => a && !a.startsWith("-"));
   const script = rest[at];
   // After -c or -e comes code, not a file
-  if (!script || /^-(c|e|p|-eval|-print)$/.test(rest[at - 1] ?? "")) return "";
+  if (!script || /^-(\w*c|e|p|-eval|-print)$/.test(rest[at - 1] ?? "")) return "";
   const pkg = script.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
   if (pkg && pkg !== ".bin" && pkg !== ".pnpm") return pkg;
   return script.split("/").slice(-2).join("/");
@@ -50,15 +56,15 @@ async function identify(pids: number[], psOut: string) {
     const m = line.match(PS_LINE);
     if (!m || !fresh.has(+m[1])) continue;
     const exe = m[5].split("/").pop()!.replace(/^-/, "");
-    infos.set(+m[1], { ppid: +m[2], path: m[5], exe, label: exe, group: "" });
-    if (RUNTIMES.test(exe)) runtimes.push(+m[1]);
+    infos.set(+m[1], { ppid: +m[2], path: m[5], exe, label: SSH_SESSION.test(exe) ? `ssh ${exe.match(/: ([^ ]+)/)?.[1] ?? ""}`.trim() : exe, group: "" });
+    if (RUNTIMES.test(exe) || SCRIPT_SHELL.test(exe)) runtimes.push(+m[1]);
   }
   if (runtimes.length) {
     const args = await run("/bin/ps", ["-Axww", "-o", "pid=,args="]);
     for (const line of args.split("\n")) {
       const m = line.match(/^\s*(\d+)\s+(.*)$/);
       const info = m && fresh.has(+m[1]) && infos.get(+m[1]);
-      if (info && RUNTIMES.test(info.exe)) info.label = scriptName(m[2]) || info.exe;
+      if (info && (RUNTIMES.test(info.exe) || SCRIPT_SHELL.test(info.exe))) info.label = scriptName(m[2]) || info.exe;
     }
   }
   for (const pid of pids) {
@@ -68,12 +74,14 @@ async function identify(pids: number[], psOut: string) {
 }
 
 function groupOf(pid: number, info: Info, depth = 0): string {
+  if (SSH_SESSION.test(info.exe)) return SSH;
+  const service = info.path.includes(".xpc/");
+  const owner = depth === 0 ? lib.responsibility_get_pid_responsible_for_pid(pid) : pid;
+  const o = infos.get(owner);
+  // macOS remembers which connection started a process, even one left running in the background
+  if (depth === 0 && o && SSH_SESSION.test(o.exe)) return `${SSH}:${owner}${service ? ":service" : ""}`;
   // XPC services belong to the app that asked for them, such as a browser's web content
-  if (info.path.includes(".xpc/") && depth === 0) {
-    const owner = lib.responsibility_get_pid_responsible_for_pid(pid);
-    const o = infos.get(owner);
-    if (owner !== pid && o && !o.path.includes(".xpc/")) return groupOf(owner, o, 1);
-  }
+  if (service && depth === 0 && owner !== pid && o && !o.path.includes(".xpc/")) return groupOf(owner, o, 1);
   const bundle = info.path.match(/\/([^/]+)\.app\//)?.[1];
   if (bundle === "Electron" && depth < 8) {
     // A bare Electron is someone's runtime, so credit whoever launched it
@@ -111,6 +119,8 @@ async function readProcesses() {
     const m = line.match(PS_LINE);
     const known = m && infos.get(+m[1]);
     if (known) known.ppid = +m[2];
+    // A process that became another program needs a new name
+    if (known && known.path !== m[5]) infos.delete(+m[1]);
     if (m && denied.has(+m[1])) usage.set(+m[1], { cpuMs: parsePsTime(m[3]), mem: +m[4] * 1024 });
   }
   const alive = new Set(pids);

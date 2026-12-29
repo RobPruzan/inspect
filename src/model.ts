@@ -1,5 +1,5 @@
 import { COPY } from "./copy";
-import type { Reading } from "./system";
+import { SSH, type Reading } from "./system";
 
 export type Key = "cpu" | "mem" | "gpu";
 export const KEYS: Key[] = ["cpu", "mem", "gpu"];
@@ -12,7 +12,8 @@ export const percent = (n: number) => (n >= 10 ? `${Math.round(n)}%` : n >= 0.05
 export const amount = (key: Key, n: number) => (key === "mem" ? bytes(n) : percent(n));
 
 export type Process = Usage & { pid: number; ppid: number; name: string; group: string; kids: Process[]; all: Usage & { count: number } };
-export type App = Usage & { name: string; procs: Process[] };
+// name identifies the app, title is what the screen calls it
+export type App = Usage & { name: string; title: string; procs: Process[] };
 export type Sample = Reading & { byPid: Map<number, Process>; apps: App[]; sum: Usage; used: Usage; full: Usage };
 
 export type Row = {
@@ -59,6 +60,8 @@ export class Model {
   private held = false;
   private frozen: Map<string, number> | null = null;
   private tints = new Map<string, number>();
+  // What each SSH connection was last seen running, so its name doesn't change with every short command
+  private running = new Map<number, { pid: number; name: string }>();
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
@@ -81,18 +84,22 @@ export class Model {
     const byPid = new Map<number, Process>();
     const apps = new Map<string, App>();
     for (const [pid, ppid, name, group, cpu, mem, gpu] of reading.procs) {
+      if (name === "<defunct>") continue; // already ended, holds nothing
       // Average CPU and GPU over a few readings so the ranking doesn't flicker
       const was = before?.get(pid);
       const p: Process = { pid, ppid, name, group, cpu: was ? (was.cpu + cpu) / 2 : cpu, mem, gpu: was ? (was.gpu + gpu) / 2 : gpu, kids: [], all: { cpu: 0, mem: 0, gpu: 0, count: 0 } };
       byPid.set(pid, p);
-      let app = apps.get(group);
-      if (!app) apps.set(group, (app = { name: group, procs: [], cpu: 0, mem: 0, gpu: 0 }));
-      app.procs.push(p);
-      for (const k of KEYS) app[k] += p[k];
     }
     const launchd = byPid.get(1);
     for (const p of byPid.values()) if (p !== launchd) (byPid.get(p.ppid) ?? launchd)?.kids.push(p);
     if (launchd) addUp(launchd);
+    const titles = this.splitSessions(byPid);
+    for (const p of byPid.values()) {
+      let app = apps.get(p.group);
+      if (!app) apps.set(p.group, (app = { name: p.group, title: titles.get(p.group) ?? p.group, procs: [], cpu: 0, mem: 0, gpu: 0 }));
+      app.procs.push(p);
+      for (const k of KEYS) app[k] += p[k];
+    }
     const list = [...apps.values()];
     const sum = { cpu: 0, mem: 0, gpu: 0 };
     for (const app of list) for (const k of KEYS) sum[k] += app[k];
@@ -150,6 +157,40 @@ export class Model {
   }
   top() { return [...this.sample!.apps].sort((a, b) => b[this.key] - a[this.key])[0]!; }
 
+  // Each SSH connection becomes its own app, together with everything it started
+  private splitSessions(byPid: Map<number, Process>) {
+    const titles = new Map<string, string>();
+    const members = new Map<string, Process[]>();
+    const own = new Map<Process, string>();
+    const claim = (p: Process, group: string) => { own.set(p, group); for (const kid of p.kids) claim(kid, group); };
+    for (const p of byPid.values())
+      if (p.group === SSH && byPid.get(p.ppid)?.group !== SSH) { members.set(`${SSH}:${p.pid}`, []); claim(p, `${SSH}:${p.pid}`); }
+    for (const p of byPid.values()) {
+      const [kind, owner, service] = p.group.split(":");
+      if (kind !== SSH || !owner) continue;
+      // What macOS ties to a connection can sit outside its process tree
+      const session = own.get(p) ?? own.get(byPid.get(+owner)!);
+      if (!session) p.group = p.name;
+      else { own.set(p, session); if (!service && !own.has(byPid.get(p.ppid)!)) members.get(session)!.push(p); }
+    }
+    for (const [group, detached] of members) {
+      const pid = +group.slice(SSH.length + 1), session = byPid.get(pid)!;
+      const last = this.running.get(pid);
+      let name = last && byPid.get(last.pid)?.name === last.name ? last.name : null;
+      if (name === null || SHELL.test(name)) {
+        const now = [whatRuns(session), ...detached.sort((a, b) => b.all.mem - a.all.mem).map(whatRuns)];
+        const found = now.find((p) => !isWrapper(p)) ?? now.find((p) => SHELL.test(p.name));
+        if (found) this.running.set(pid, { pid: found.pid, name: found.name });
+        else this.running.delete(pid);
+        name = found?.name ?? null;
+      }
+      titles.set(group, name === null ? COPY.remoteIdle : COPY.remote(name));
+    }
+    for (const [p, group] of own) p.group = group;
+    for (const pid of this.running.keys()) if (!byPid.has(pid)) this.running.delete(pid);
+    return titles;
+  }
+
   // An app keeps its color for good. The biggest users of each resource get one first, the rest stay gray.
   private assignTints() {
     const s = this.sample!;
@@ -174,7 +215,7 @@ export class Model {
     const list = this.order([...s.apps], (a) => a[key], (a) => a.name);
     for (const app of list.filter((a, i) => this.allApps || i < APP_LIMIT || a.name === this.openApp)) {
       const open = this.openApp === app.name;
-      out.push({ id: app.name, group: app.name, depth: 0, name: app.name, note: COPY.processes(app.procs.length), icon: this.icons.get(app.name), usage: app, open,
+      out.push({ id: app.name, group: app.name, depth: 0, name: app.title, note: COPY.processes(app.procs.length), icon: this.icons.get(app.name), usage: app, open,
         act: () => { this.openApp = open ? null : app.name; this.changed(); } });
       if (!open) continue;
       const procs = this.order([...app.procs], (p) => p[key], (p) => `p${p.pid}`);
@@ -212,7 +253,11 @@ export class Model {
       // Fold shells that only wrap one command into that command's row
       let p = first;
       const shells: string[] = [];
-      while (SHELL.test(p.name) && p.kids.length === 1) { shells.push(p.name); p = p.kids[0]!; }
+      while (isWrapper(p) && p.kids.length === 1) {
+        const name = p.name.startsWith("ssh ") ? "ssh" : p.name;
+        if (shells.at(-1) !== name) shells.push(name);
+        p = p.kids[0]!;
+      }
       const last = p;
       const open = p.kids.length ? this.opened.has(p.pid) : null;
       out.push({ id: `t${first.pid}`, group: p.group, depth, sub: depth > 0, pre: shells.map((n) => `${n} › `).join(""), name: p.name, note: COPY.started(p.pid, p.all.count),
@@ -234,7 +279,7 @@ export class Model {
     const parts: Omit<Segment, "width">[] = [];
     let small = 0, count = 0;
     for (const app of [...s.apps].sort((a, b) => b[key] - a[key])) {
-      if (parts.length < 8 && app[key] / scale > 0.015) parts.push({ id: app.name, label: app.name, value: app[key], rest: false });
+      if (parts.length < 8 && app[key] / scale > 0.015) parts.push({ id: app.name, label: app.title, value: app[key], rest: false });
       else { small += app[key]; count++; }
     }
     parts.push({ id: "\0small", label: COPY.smaller(count), value: small, rest: true });
@@ -246,6 +291,14 @@ export class Model {
     }
     return { segments, limit: (s.full[key] / scale) * width };
   }
+}
+
+const isWrapper = (p: Process) => SHELL.test(p.name) || (p.group.startsWith(SSH) && p.name.startsWith("ssh "));
+
+// Follow a connection down past ssh and plain shells to the first real program, taking the heaviest branch
+function whatRuns(p: Process) {
+  while (isWrapper(p) && p.kids.length) p = p.kids.reduce((a, b) => (b.all.mem > a.all.mem ? b : a));
+  return p;
 }
 
 // Everything a process started, added to what it uses itself
