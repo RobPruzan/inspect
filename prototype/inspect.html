@@ -122,7 +122,7 @@ const KEYS = ["cpu", "mem", "gpu"];
 const LABEL = { cpu: "CPU", mem: "Memory", gpu: "GPU" };
 const show = (k, n) => k === "mem" ? bytes(n) : pct(n);
 
-let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null, view = "apps", root = 1, trail = [];
+let key = "cpu", sample = null, hot = null, open = null, all = false, frozen = null, view = "apps", root = 1, trail = [];
 const opened = new Set(), unfolded = new Set();
 const tints = new Map(), icons = {};
 // An app keeps its color for good. The biggest users of each resource get one first, the rest stay gray.

@@ -41,7 +41,7 @@ const SHELL = /^(login|zsh|bash|sh|fish|sudo|env)$/;
 export class Model {
   sample: Sample | null = null;
   error: string | null = null;
-  key: Key = "mem";
+  key: Key = "cpu";
   view: View = "apps";
   root = 1;
   hot: string | null = null;

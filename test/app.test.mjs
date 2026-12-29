@@ -10,10 +10,11 @@ const open = async (launch, opts = {}) => {
 };
 const shot = async (term, name) => { await new Promise((r) => setTimeout(r, 600)); await term.screenshot({ path: `/tmp/inspect-shots/${name}.png` }); };
 
-test("memory", async ({ launch }) => { await shot(await open(launch), "memory"); });
-test("cpu, opened with keys", async ({ launch }) => {
+test("memory", async ({ launch }) => { const term = await open(launch); await term.press("2"); await shot(term, "memory"); });
+test("starts on cpu, opened with keys", async ({ launch }) => {
   const term = await open(launch);
-  for (const k of ["1", "Down", "Enter", "Down"]) await term.press(k);
+  await shot(term, "start");
+  for (const k of ["Down", "Enter", "Down"]) await term.press(k);
   await shot(term, "cpu");
 });
 test("tree", async ({ launch }) => {
