@@ -8,19 +8,22 @@ import { checkTerminal, detect, RENDERER_ENV } from "@zenbu-labs/pixel/terminal"
 import { version } from "../package.json";
 import { COPY } from "./copy";
 import { KEYS, Model } from "./model";
+import { parsePlace, placeArgs } from "./place";
 import { watch } from "./system";
 import { App } from "./ui";
 
 const arg = process.argv[2];
 if (arg === "-v" || arg === "--version") { console.log(version); process.exit(0); }
 if (arg === "-h" || arg === "--help") { process.stdout.write(COPY.usage); process.exit(0); }
-if (arg) { process.stderr.write(COPY.unknown(arg) + "\n" + COPY.usage); process.exit(2); }
+const parsed = parsePlace(process.argv.slice(2));
+if ("error" in parsed) { process.stderr.write(parsed.error + "\n" + COPY.usage); process.exit(2); }
 if (!process.stdin.isTTY || !process.stdout.isTTY) { process.stderr.write(COPY.needsTerminal); process.exit(1); }
 
 // Terminals that can't show graphics get pixel's text renderer
 if (!process.env[RENDERER_ENV] && (await checkTerminal(detect())).graphics === "unsupported") process.env[RENDERER_ENV] = "cells";
 
 const model = new Model();
+model.restore(parsed.place);
 const iconDir = join(homedir(), "Library", "Caches", "inspect", "icons");
 const stop = watch({
   reading: (r) => model.accept(r),
@@ -40,6 +43,8 @@ const resized = new Set<() => void>();
 const root = createRoot({
   name: "inspect",
   devtools: false,
+  // Lets the terminal start Inspect again where it was left, with the arguments given to setResume
+  launcher: { pid: process.pid, command: [process.execPath], cwd: process.cwd() },
   onResize: () => resized.forEach((f) => f()),
   onExit: (code) => { stop(); process.exit(code); },
   onKey(e) {
@@ -60,6 +65,15 @@ const root = createRoot({
   },
 });
 root.setTitle(COPY.title);
+
+let reported = "";
+const reportPlace = () => {
+  const args = placeArgs(model.place);
+  if (args.join("\0") === reported) return;
+  reported = args.join("\0");
+  root.setResume(args);
+};
+if (root.resumeSupported) { reportPlace(); model.subscribe(reportPlace); }
 
 const onResize = (f: () => void) => { resized.add(f); return () => { resized.delete(f); }; };
 function Screen() {

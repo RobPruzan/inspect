@@ -1,5 +1,6 @@
 import { COPY } from "./copy";
 import { SSH, type Reading } from "./system";
+import type { Place } from "./place";
 
 export type Key = "cpu" | "mem" | "gpu";
 export const KEYS: Key[] = ["cpu", "mem", "gpu"];
@@ -62,7 +63,23 @@ export class Model {
   private tints = new Map<string, number>();
   // What each SSH connection was last seen running, so its name doesn't change with every short command
   private running = new Map<number, { pid: number; name: string }>();
+  private returnTo: Place["process"] = undefined;
   private listeners = new Set<() => void>();
+
+  /** Where the user is, in terms that still mean something after a restart */
+  get place(): Place {
+    const at = this.view === "tree" && this.root !== 1 ? this.sample?.byPid.get(this.root) : undefined;
+    // An SSH connection is only known by its process number, which a restart changes
+    const app = this.openApp?.startsWith(`${SSH}:`) ? undefined : (this.openApp ?? undefined);
+    return { tab: this.key, view: this.view, app, process: at ? { pid: at.pid, name: at.name } : this.returnTo };
+  }
+  /** Call before the first reading */
+  restore(place: Place) {
+    this.key = place.tab;
+    this.view = place.view;
+    this.openApp = place.app ?? null;
+    this.returnTo = place.view === "tree" ? place.process : undefined;
+  }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -110,7 +127,11 @@ export class Model {
     for (const k of KEYS) this.history[k] = [...this.history[k], used[k] / full[k]].slice(-HISTORY);
     this.assignTints();
     this.error = null;
-    this.changed();
+    const back = this.returnTo;
+    this.returnTo = undefined;
+    // Process numbers get reused, so only go back when it is still the same program
+    if (back && byPid.get(back.pid)?.name === back.name) this.focus(back.pid);
+    else this.changed();
   }
 
   fail(why: string) { this.error = why; this.changed(); }

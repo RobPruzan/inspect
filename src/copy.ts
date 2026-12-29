@@ -4,9 +4,11 @@ export const COPY = {
   // fixme: placeholder copy
   title: "Inspect",
   // fixme: placeholder copy
-  usage: "Usage: inspect\n\nShows what is using this Mac's CPU, memory and GPU.\n\nOptions:\n  -h, --help     Show this help\n  -v, --version  Show the version\n",
+  usage: "Usage: inspect\n\nShows what is using this Mac's CPU, memory and GPU.\n\nOptions:\n  --tab <name>   Start on cpu, memory or gpu\n  --tree         Start in the process tree\n  -h, --help     Show this help\n  -v, --version  Show the version\n",
   // fixme: placeholder copy
   unknown: (arg: string) => `inspect: unknown option ${arg}\n`,
+  // fixme: placeholder copy
+  badValue: (option: string) => `inspect: ${option} needs a valid value\n`,
   // fixme: placeholder copy
   needsTerminal: "inspect: run this in a terminal\n",
   // fixme: placeholder copy

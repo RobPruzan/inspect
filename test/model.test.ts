@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Model } from "../src/model";
+import { parsePlace, placeArgs } from "../src/place";
 import type { Proc, Reading } from "../src/system";
 
 const MB = 2 ** 20;
@@ -46,4 +47,39 @@ test("a connection keeps its name until what it was named after ends", () => {
   expect(apps(model)["ssh: ship.sh"]).toBe(4);
   model.accept(reading([launchd, ...session(100, p(103, 101, "node", "node", 900))]));
   expect(apps(model)["ssh: node"]).toBe(3);
+});
+
+const reopen = (from: Model) => {
+  const parsed = parsePlace(placeArgs(from.place));
+  if ("error" in parsed) throw new Error(parsed.error);
+  const model = new Model();
+  model.restore(parsed.place);
+  return model;
+};
+
+test("a restart brings back the tab, the open app and the process in view", () => {
+  const procs = [launchd, p(5, 1, "Google Chrome", "Google Chrome"), p(6, 5, "my tool: x", "tool")];
+  const model = new Model();
+  model.accept(reading(procs));
+  model.pick("mem");
+  model.openSegment("Google Chrome");
+  expect(reopen(model).place).toEqual({ tab: "mem", view: "apps", app: "Google Chrome", process: undefined });
+  model.focus(6);
+  const again = reopen(model);
+  expect(again.place).toEqual(model.place); // even before the first reading, in case it is restarted again
+  again.accept(reading(procs));
+  expect([again.view, again.root]).toEqual(["tree", 6]);
+});
+
+test("a restart doesn't open a different program that got the same process number", () => {
+  const model = new Model();
+  model.accept(reading([launchd, p(6, 1, "tool", "tool")]));
+  model.focus(6);
+  const again = reopen(model);
+  again.accept(reading([launchd, p(6, 1, "other", "other")]));
+  expect([again.view, again.root]).toEqual(["tree", 1]);
+});
+
+test("bad options are refused", () => {
+  for (const args of [["--bogus"], ["--tab"], ["--tab", "disk"], ["--tab", "toString"], ["--process", "x"], ["--app"]]) expect(parsePlace(args)).toHaveProperty("error");
 });

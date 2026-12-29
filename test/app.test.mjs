@@ -31,3 +31,21 @@ test("focus and step back", async ({ launch }) => {
 });
 test("small light pane", async ({ launch }) => { const term = await open(launch, { cols: 60, rows: 26, theme: "light" }); await term.press("3"); await shot(term, "small"); });
 test("quits", async ({ launch }) => { const term = await open(launch); await term.press("q"); await term.waitForExit({ timeout: 4000 }); });
+test("resume after the terminal restarts", async ({ launch }) => {
+  const opts = { capabilities: { programResume: true } };
+  const same = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)} is not ${JSON.stringify(b)}`); };
+  const term = await open(launch, opts);
+  for (const k of ["2", "Down", "Enter", "Down", "Enter"]) await term.press(k);
+  await shot(term, "resume-before");
+  const left = await term.resumeRecord();
+  console.log(JSON.stringify(left));
+  same(left.argv.slice(1, 4), ["--tab", "memory", "--tree"]);
+  const again = await term.resume();
+  await new Promise((r) => setTimeout(r, 3500));
+  await shot(again, "resume-after");
+  same((await again.resumeRecord()).argv, left.argv);
+  // Quitting on purpose leaves nothing to bring back
+  await again.press("q");
+  await again.waitForExit({ timeout: 4000 });
+  same(await again.resumeRecord(), null);
+});
