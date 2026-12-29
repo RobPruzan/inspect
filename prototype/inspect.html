@@ -8,46 +8,63 @@
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
 button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .muted{color:var(--muted-foreground)}
-#app,#notice{font-family:var(--font-mono);line-height:1.5}
-#app{display:flex;flex-direction:column;gap:1.5em;padding-top:.75em}
-#tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:1ch}
-.tab{position:relative;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 2ch;padding:.75em 1ch .5em;border:1px solid var(--border);min-width:0}
-.tab .title{position:absolute;top:-.75em;left:1ch;padding:0 1ch;background:var(--background)}
-.tab:hover{border-color:var(--muted-foreground)}
-.tab[aria-selected=true]{border-color:var(--accent)}
-.tab[aria-selected=true] .title{color:var(--accent);font-weight:700}
-.tab .big{font-weight:700}
-.spark{color:var(--muted-foreground);white-space:pre}
-[aria-selected=true] .spark{color:var(--accent)}
-.note{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.note.warn::before{content:"! ";color:var(--warning);font-weight:700}
-.note.bad::before{content:"!! ";color:var(--destructive);font-weight:700}
-#say{margin:0 0 .75em}
-#barwrap{position:relative;padding-bottom:1.5em}
-#bar{position:relative;height:1.5em;background:color-mix(in srgb,var(--foreground) 7%,transparent)}
-.seg{position:absolute;top:0;height:1.5em;overflow:hidden;background:color-mix(in srgb,var(--foreground) 24%,var(--background));padding:0 1ch;white-space:nowrap}
-.seg.rest{background:color-mix(in srgb,var(--foreground) 13%,var(--background));cursor:default}
-.seg.hot{background:var(--accent);color:var(--background)}
-#limit{position:absolute;top:0;height:1.5em;border-left:2px solid var(--foreground)}
-#limitText,#zero{position:absolute;top:1.5em;left:0;white-space:nowrap}
-.row,.head,.proc{display:grid;grid-template-columns:minmax(0,1fr) 7ch 7ch 7ch;gap:0 2ch;padding:0 1ch}
-.head{border-bottom:1px solid var(--border)}
-.head button,.num{text-align:right}
-.head button[aria-pressed=true]{color:var(--accent);font-weight:700}
-.row{position:relative;width:100%}
-.row .meter{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--accent) 20%,transparent);pointer-events:none}
-.row>span{position:relative}
-.row:hover,.row.hot{background:color-mix(in srgb,var(--foreground) 10%,transparent)}
-.name{overflow:hidden;text-overflow:ellipsis;white-space:pre}
-.num{color:var(--muted-foreground)}
-.num.on{color:var(--foreground);font-weight:700}
-#more{padding:0 1ch}
+#app,#notice{font-family:var(--font-mono)}
+#app{display:flex;flex-direction:column;gap:30px}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border)}
+.tab{position:relative;display:flex;flex-direction:column;min-width:0;padding:16px 18px 0;transition:background .2s}
+.tab+.tab{border-left:1px solid var(--border)}
+.tab::before{content:"";position:absolute;inset:-1px -1px auto;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .25s}
+.tab[aria-selected=true]::before{transform:none}
+.tab:hover,.tab[aria-selected=true]{background:color-mix(in srgb,var(--foreground) 4%,transparent)}
+.tab .title{font-size:.88em}
+.tab[aria-selected=true] .title{color:var(--foreground)}
+.tab .big{font-size:2.5em;line-height:1.25;font-weight:600;letter-spacing:-.04em}
+.tab .big i{font-style:normal;font-size:.5em;font-weight:400;letter-spacing:0;color:var(--muted-foreground);margin-left:.15em}
+.note{font-size:.88em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note.warn::before,.note.bad::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--warning)}
+.note.bad::before{background:var(--destructive)}
+.tab svg{display:block;width:calc(100% + 36px);height:52px;margin:12px -18px 0;color:var(--muted-foreground);opacity:.6}
+.tab[aria-selected=true] svg{color:var(--accent);opacity:1}
+.tab svg .line{fill:none;stroke:currentColor;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.tab svg .area{fill:currentColor;opacity:.14}
+#say{font-size:1.15em;margin:0 0 16px;text-wrap:pretty}
+#say b{font-weight:600}
+#barwrap{position:relative;padding-bottom:26px}
+#bar{position:relative;height:52px;background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+.seg{position:absolute;top:0;height:52px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;background:color-mix(in srgb,var(--foreground) 26%,var(--background));white-space:nowrap;transition:left .5s,width .5s,opacity .15s}
+.seg span{display:block;padding:0 10px;font-size:.86em;line-height:18px}
+.seg span:first-child{font-weight:600}
+.seg.tint{background:var(--tint);color:var(--background)}
+.seg.rest{background:color-mix(in srgb,var(--foreground) 13%,var(--background));color:var(--muted-foreground);cursor:default}
+#bar.focus .seg:not(.hot){opacity:.3}
+#limit{position:absolute;top:-6px;height:64px;border-left:2px solid var(--foreground);transition:left .5s}
+#limitText,#zero{position:absolute;top:60px;left:0;white-space:nowrap;font-size:.86em}
+.row,.head,.proc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 8ch 8ch 8ch;gap:0 14px;align-items:center;padding:0 12px}
+.head>*{font-size:.86em}
+.head{padding-bottom:8px;border-bottom:1px solid var(--border)}
+.head button{text-align:right}.head>span{grid-column:span 2}
+.head button:hover,.head button[aria-pressed=true]{color:var(--foreground)}
+.row{width:100%;height:36px;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent)}
+.row:hover,.row.hot,.row[aria-expanded=true]{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.swatch{display:inline-block;width:9px;height:9px;margin-right:12px;background:var(--tint,color-mix(in srgb,var(--foreground) 26%,var(--background)))}
+.count{font-size:.86em;margin-left:8px}
+.track{height:6px;background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+.meter{display:block;height:100%;background:var(--tint,color-mix(in srgb,var(--foreground) 40%,var(--background)));transition:width .5s}
+.num{text-align:right;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.num.on{color:var(--foreground);font-weight:600}
+.procs{padding:6px 0 10px;background:color-mix(in srgb,var(--foreground) 2.5%,transparent)}
+.proc{height:26px}.proc>*{font-size:.92em}
+.proc .name{padding-left:21px}
+.proc .track{height:3px}
+#more{padding:12px}
 #more:hover{color:var(--foreground)}
 #notice{margin:0}
-@media(max-width:560px){.spark{display:none}.row,.head,.proc{gap:0 1ch}}
-html[data-fullscreen] #app{height:var(--screen-height);padding:1.5em 2ch}
+@media(max-width:620px){.tab{padding:12px 12px 0}.tab svg{width:calc(100% + 24px);margin:10px -12px 0;height:36px}.tab .big{font-size:1.8em}.row,.head,.proc{grid-template-columns:minmax(0,1fr) 7ch 7ch 6ch;gap:0 8px;padding:0 8px}.track,.count{display:none}.head>span{grid-column:auto}}
+html[data-fullscreen] #app{height:var(--screen-height);padding:24px 28px}
 html[data-fullscreen] #listwrap{flex:1;min-height:0;overflow:auto}
 html[data-fullscreen] .head{position:sticky;top:0;background:var(--background);z-index:1}
+@media(prefers-reduced-motion:reduce){*,*::before{transition:none!important}}
 </style>
 <p id="notice" class="muted" role="status"></p>
 <div id="app" hidden>
@@ -92,13 +109,23 @@ const LABEL = { cpu: "CPU", mem: "Memory", gpu: "GPU" };
 const show = (k, n) => k === "mem" ? bytes(n) : pct(n);
 
 let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null;
+const tints = new Map();
+// An app keeps its color for good. The biggest users of each resource get one first, the rest stay gray.
+function assignTints(s) {
+  const big = { cpu: 3, gpu: 3, mem: s.sum.mem * 0.05 };
+  const lists = KEYS.map((k) => s.apps.filter((a) => a[k] > big[k]).sort((a, b) => b[k] - a[k]));
+  for (let i = 0; i < 6; i++) for (const l of lists)
+    if (tints.size < 6 && l[i] && !tints.has(l[i].name)) tints.set(l[i].name, `var(--chart-${tints.size + 1})`);
+}
+const paint = (e, name) => { const t = tints.get(name); if (t) e.style.setProperty("--tint", t); return t; };
 const smooth = new Map(), history = { cpu: [], mem: [], gpu: [] };
 const rows = new Map(), segs = new Map(), tabs = {}, heads = {};
 
 for (const k of KEYS) {
   const t = el("button", "tab"); t.setAttribute("role", "tab");
-  t.append(el("span", "title muted", LABEL[k]), el("span", "big"), el("span", "spark"));
+  t.append(el("span", "title muted", LABEL[k]), el("span", "big"));
   t.append(el("span", "note muted"));
+  t.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 59 100" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="line"/></svg>');
   t.onclick = () => pick(k);
   tabs[k] = t; $("tabs").append(t);
 }
@@ -113,8 +140,8 @@ $("list").onpointerleave = () => { frozen = null; setHot(null); draw(); };
 
 function setHot(name) {
   hot = name;
-  const lead = hot ?? ranked()[0]?.name;
-  for (const [n, s] of segs) s.classList.toggle("hot", n === lead);
+  $("bar").classList.toggle("focus", segs.has(hot));
+  for (const [n, s] of segs) s.classList.toggle("hot", n === hot);
   for (const [n, r] of rows) r.btn.classList.toggle("hot", n === hot);
 }
 
@@ -142,7 +169,8 @@ function accept(s) {
   // The driver's own GPU figure is instantaneous and jumps, so use measured GPU time
   s.used = { cpu: s.cpu.used, mem: s.mem.used, gpu: Math.min(100, s.sum.gpu) };
   s.full = { cpu: 100, mem: s.mem.total, gpu: 100 };
-  for (const k of KEYS) { history[k].push(s.used[k] / s.full[k]); if (history[k].length > 16) history[k].shift(); }
+  for (const k of KEYS) { history[k].push(s.used[k] / s.full[k]); if (history[k].length > 60) history[k].shift(); }
+  assignTints(s);
   sample = s;
   $("notice").hidden = true; $("app").hidden = false;
   draw();
@@ -168,10 +196,12 @@ function draw() {
   for (const k of KEYS) {
     const t = tabs[k];
     t.setAttribute("aria-selected", k === key);
-    t.querySelector(".big").textContent = Math.round(s.used[k] / s.full[k] * 100) + "%";
+    t.querySelector(".big").replaceChildren(String(Math.round(s.used[k] / s.full[k] * 100)), el("i", "", "%"));
     const n = t.querySelector(".note"); n.textContent = note[k][0]; n.title = note[k][0]; n.className = "note muted " + note[k][1];
     const h = history[k];
-    t.querySelector(".spark").textContent = h.map((v) => "▁▂▃▄▅▆▇█"[Math.min(7, Math.floor(v * 8))]).join("");
+    const line = "M" + h.map((v, i) => `${60 - h.length + i},${98 - Math.min(1, v) * 94}`).join("L");
+    t.querySelector(".line").setAttribute("d", line);
+    t.querySelector(".area").setAttribute("d", `${line}L59,100L${60 - h.length},100Z`);
     heads[k].setAttribute("aria-pressed", k === key);
   }
   const list = ranked();
@@ -221,10 +251,11 @@ function drawBar(s, list) {
       }
       segs.set(p.id, e); $("bar").append(e);
     }
-    e.style.left = x + "px"; e.style.width = w - 1 + "px";
+    if (!p.rest) e.classList.toggle("tint", !!paint(e, p.id));
+    e.style.left = x + "px"; e.style.width = w - 2 + "px";
     e.title = `${p.label}: ${show(key, p.v)}`; e.setAttribute("aria-label", e.title);
-    const fits = measure(p.label + "  ") + 2 < w;
-    e.textContent = fits ? p.label : ""; e.style.padding = fits ? "" : "0";
+    const fits = Math.max(measure(p.label), measure(show(key, p.v))) + 22 < w;
+    e.replaceChildren(...(fits ? [el("span", "", p.label), el("span", "", show(key, p.v))] : []));
     x += w;
   }
   for (const [id, e] of segs) if (!seen.has(id)) { e.remove(); segs.delete(id); }
@@ -235,12 +266,12 @@ function drawBar(s, list) {
   $("limit").hidden = at >= W - 1;
   $("limit").style.left = at - 1 + "px";
   const tw = $("limitText").offsetWidth;
-  $("limitText").style.left = Math.max(measure("0  "), Math.min(W - tw, at - tw / 2)) + "px";
+  $("limitText").style.left = Math.max(24, Math.min(W - tw, at - tw / 2)) + "px";
 }
 const ctx = document.createElement("canvas").getContext("2d");
 function measure(text) {
   const f = getComputedStyle($("bar"));
-  ctx.font = `${f.fontSize} ${f.fontFamily}`;
+  ctx.font = `600 ${parseFloat(f.fontSize) * 0.86}px ${f.fontFamily}`;
   return ctx.measureText(text).width;
 }
 
@@ -257,32 +288,33 @@ function drawList(list) {
   shown.forEach((a, i) => {
     let r = rows.get(a.name);
     if (!r) {
-      const box = el("div"), btn = el("button", "row"), meter = el("i", "meter"), name = el("span", "name"), count = el("span", "muted");
+      const box = el("div"), btn = el("button", "row"), track = el("span", "track"), meter = el("i", "meter"), name = el("span", "name"), count = el("span", "count muted");
       const nums = KEYS.map(() => el("span", "num"));
-      const caret = el("span", "muted"); name.append(caret, a.name, "  ", count);
-      btn.append(meter, name, ...nums);
+      track.append(meter); name.append(el("i", "swatch"), a.name, count);
+      btn.append(name, track, ...nums);
       btn.onclick = () => { open = open === a.name ? null : a.name; draw(); };
       btn.onpointerenter = () => setHot(a.name);
       const procs = el("div", "procs");
       box.append(btn, procs);
-      r = { box, btn, caret, meter, count, nums, procs }; rows.set(a.name, r);
+      r = { box, btn, meter, count, nums, procs }; rows.set(a.name, r);
     }
     // fixme: placeholder copy
     r.count.textContent = a.count > 1 ? `${a.count} processes` : "";
     r.meter.style.width = a[key] / max * 100 + "%";
-    cells(r.nums, a);
+    cells(r.nums, a); paint(r.box, a.name);
     const isOpen = open === a.name;
     r.btn.setAttribute("aria-expanded", isOpen);
     r.procs.hidden = !isOpen;
-    r.caret.textContent = isOpen ? "▾ " : "▸ ";
     if (isOpen) {
       const ps = [...a.procs].sort((x, y) => y[key] - x[key]).slice(0, 6);
-      r.procs.replaceChildren(...ps.map((p, j) => {
+      r.procs.replaceChildren(...ps.map((p) => {
         const line = el("div", "proc"), name = el("span", "name"), nums = KEYS.map(() => el("span"));
-        name.append(el("span", "muted", j === ps.length - 1 && a.count === ps.length ? "  └ " : "  ├ "), p.name + "  ", el("span", "muted", p.pid)); line.append(name, ...nums); cells(nums, p); return line;
+        name.append(p.name, el("span", "count muted", p.pid));
+        const track = el("span", "track"), meter = el("i", "meter"); meter.style.width = p[key] / max * 100 + "%"; track.append(meter);
+        line.append(name, track, ...nums); cells(nums, p); return line;
       }));
       // fixme: placeholder copy
-      if (a.count > ps.length) { const l = el("div", "proc name muted", `  └ ${a.count - ps.length} more`); r.procs.append(l); }
+      if (a.count > ps.length) { const l = el("div", "proc muted"); l.append(el("span", "name", `${a.count - ps.length} more`)); r.procs.append(l); }
     }
     if ($("list").children[i] !== r.box) $("list").insertBefore(r.box, $("list").children[i] ?? null);
   });
