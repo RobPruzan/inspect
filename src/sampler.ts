@@ -114,6 +114,43 @@ async function readProcesses() {
   return { at, usage };
 }
 
+// Draws each bundle's icon as a small PNG. Bundles that declare no icon are left out,
+// because macOS would answer with a generic placeholder.
+const ICON_SCRIPT = `
+ObjC.import("AppKit");
+function run(paths) {
+  const out = {};
+  for (const path of paths) {
+    const bundle = $.NSBundle.bundleWithPath(path);
+    if (bundle.isNil()) continue;
+    const has = (k) => !bundle.objectForInfoDictionaryKey(k).isNil();
+    if (!has("CFBundleIconFile") && !has("CFBundleIconName")) continue;
+    const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, 48, 48, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);
+    $.NSGraphicsContext.saveGraphicsState;
+    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+    $.NSWorkspace.sharedWorkspace.iconForFile(path).drawInRect($.NSMakeRect(0, 0, 48, 48));
+    $.NSGraphicsContext.restoreGraphicsState;
+    out[path] = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).base64EncodedStringWithOptions(0).js;
+  }
+  return JSON.stringify(out);
+}`;
+const iconsAsked = new Set<string>();
+async function sendNewIcons() {
+  const wanted = new Map<string, string>();
+  for (const { path, group } of infos.values()) {
+    const bundle = path.match(/^(.*?\/([^/]+)\.app)\//);
+    if (!bundle || bundle[2] !== group || iconsAsked.has(bundle[1])) continue;
+    iconsAsked.add(bundle[1]);
+    wanted.set(bundle[1], group);
+  }
+  if (!wanted.size) return;
+  const out = await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", ICON_SCRIPT, ...wanted.keys()]);
+  if (!out.trim()) return;
+  const icons: Record<string, string> = {};
+  for (const [path, png] of Object.entries<string>(JSON.parse(out))) icons[wanted.get(path)!] ??= png;
+  process.stdout.write(JSON.stringify({ icons }) + "\n");
+}
+
 async function readGpu() {
   const out = await run("/usr/sbin/ioreg", ["-r", "-c", "IOAccelerator", "-l", "-w", "0"]);
   const at = performance.now();
@@ -217,4 +254,5 @@ while (process.ppid !== 1) {
   const next = await snapshot();
   process.stdout.write(JSON.stringify(diff(last, next)) + "\n");
   last = next;
+  void sendNewIcons();
 }

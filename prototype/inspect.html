@@ -21,8 +21,8 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .tab .big{font-size:2.5em;line-height:1.25;font-weight:600;letter-spacing:-.04em}
 .tab .big i{font-style:normal;font-size:.5em;font-weight:400;letter-spacing:0;color:var(--muted-foreground);margin-left:.15em}
 .note{font-size:.88em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.note.warn::before,.note.bad::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--warning)}
-.note.bad::before{background:var(--destructive)}
+.note.warn{color:var(--warning)}
+.note.bad{color:var(--destructive)}
 .tab svg{display:block;width:calc(100% + 36px);height:52px;margin:12px -18px 0;color:var(--muted-foreground);opacity:.6}
 .tab[aria-selected=true] svg{color:var(--accent);opacity:1}
 .tab svg .line{fill:none;stroke:currentColor;stroke-width:1.5;vector-effect:non-scaling-stroke}
@@ -47,7 +47,7 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .row{width:100%;height:36px;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent)}
 .row:hover,.row.hot,.row[aria-expanded=true]{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
 .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.swatch{display:inline-block;width:9px;height:9px;margin-right:12px;background:var(--tint,color-mix(in srgb,var(--foreground) 26%,var(--background)))}
+.icon{display:inline-block;width:20px;height:20px;margin-right:10px;vertical-align:-5px;background:center/contain no-repeat}
 .count{font-size:.86em;margin-left:8px}
 .track{height:6px;background:color-mix(in srgb,var(--foreground) 6%,transparent)}
 .meter{display:block;height:100%;background:var(--tint,color-mix(in srgb,var(--foreground) 40%,var(--background)));transition:width .5s}
@@ -55,7 +55,7 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .num.on{color:var(--foreground);font-weight:600}
 .procs{padding:6px 0 10px;background:color-mix(in srgb,var(--foreground) 2.5%,transparent)}
 .proc{height:26px}.proc>*{font-size:.92em}
-.proc .name{padding-left:21px}
+.proc .name{padding-left:30px}
 .proc .track{height:3px}
 #more{padding:12px}
 #more:hover{color:var(--foreground)}
@@ -87,14 +87,19 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 const local = homedir() + "/.bun/bin/bun";
 const child = spawn(existsSync(local) ? local : "bun", ["src/sampler.ts"], { stdio: ["ignore", "pipe", "pipe"] });
+const icons = {};
 let last = null, failed = null, err = "";
 child.stderr.on("data", (d) => { err = (err + d).slice(-400); });
 const fail = (why) => { failed = why; page.send("failed", why); };
 child.on("error", (e) => fail(e.message));
 child.on("exit", (code) => fail(err.trim() || "exit code " + code));
-createInterface({ input: child.stdout }).on("line", (line) => { last = JSON.parse(line); page.send("sample", last); });
+createInterface({ input: child.stdout }).on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.icons) { Object.assign(icons, msg.icons); page.send("icons", msg.icons); }
+  else { last = msg; page.send("sample", msg); }
+});
 process.on("exit", () => child.kill());
-page.on("latest", () => ({ last, failed }));
+page.on("latest", () => ({ last, failed, icons }));
 </script>
 
 <script type="module">
@@ -109,7 +114,7 @@ const LABEL = { cpu: "CPU", mem: "Memory", gpu: "GPU" };
 const show = (k, n) => k === "mem" ? bytes(n) : pct(n);
 
 let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null;
-const tints = new Map();
+const tints = new Map(), icons = {};
 // An app keeps its color for good. The biggest users of each resource get one first, the rest stay gray.
 function assignTints(s) {
   const big = { cpu: 3, gpu: 3, mem: s.sum.mem * 0.05 };
@@ -290,18 +295,19 @@ function drawList(list) {
     if (!r) {
       const box = el("div"), btn = el("button", "row"), track = el("span", "track"), meter = el("i", "meter"), name = el("span", "name"), count = el("span", "count muted");
       const nums = KEYS.map(() => el("span", "num"));
-      track.append(meter); name.append(el("i", "swatch"), a.name, count);
+      track.append(meter); const icon = el("i", "icon"); name.append(icon, a.name, count);
       btn.append(name, track, ...nums);
       btn.onclick = () => { open = open === a.name ? null : a.name; draw(); };
       btn.onpointerenter = () => setHot(a.name);
       const procs = el("div", "procs");
       box.append(btn, procs);
-      r = { box, btn, meter, count, nums, procs }; rows.set(a.name, r);
+      r = { box, btn, icon, meter, count, nums, procs }; rows.set(a.name, r);
     }
     // fixme: placeholder copy
     r.count.textContent = a.count > 1 ? `${a.count} processes` : "";
     r.meter.style.width = a[key] / max * 100 + "%";
     cells(r.nums, a); paint(r.box, a.name);
+    if (icons[a.name] && !r.icon.style.backgroundImage) r.icon.style.backgroundImage = `url(data:image/png;base64,${icons[a.name]})`;
     const isOpen = open === a.name;
     r.btn.setAttribute("aria-expanded", isOpen);
     r.procs.hidden = !isOpen;
@@ -333,8 +339,10 @@ else {
   // fixme: placeholder copy
   const failed = (why) => explain("Live updates stopped: " + why);
   backend.on("sample", accept);
+  const addIcons = (more) => { Object.assign(icons, more); draw(); };
+  backend.on("icons", addIcons);
   backend.on("failed", failed);
   backend.onStatus((status, error) => status === "stopped" && failed(error));
-  backend.call("latest").then((r) => { if (r.failed) failed(r.failed); else if (r.last && !sample) accept(r.last); }, (e) => failed(e.message));
+  backend.call("latest").then((r) => { addIcons(r.icons); if (r.failed) failed(r.failed); else if (r.last && !sample) accept(r.last); }, (e) => failed(e.message));
 }
 </script>
