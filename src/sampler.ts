@@ -106,6 +106,8 @@ async function readProcesses() {
   // Other users' processes refuse rusage, but ps is setuid root and can read them
   for (const line of psOut.split("\n")) {
     const m = line.match(PS_LINE);
+    const known = m && infos.get(+m[1]);
+    if (known) known.ppid = +m[2];
     if (m && denied.has(+m[1])) usage.set(+m[1], { cpuMs: parsePsTime(m[3]), mem: +m[4] * 1024 });
   }
   const alive = new Set(pids);
@@ -203,46 +205,35 @@ async function snapshot() {
 }
 type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 
-type Proc = { pid: number; name: string; cpu: number; mem: number; gpu: number };
+// pid, parent pid, name, app, CPU %, memory bytes, GPU %. A tuple because there can be thousands.
+type Proc = [number, number, string, string, number, number, number];
+const round = (n: number) => Math.round(n * 1000) / 1000;
 function diff(a: Snapshot, b: Snapshot) {
   const cpuMs = b.procs.at - a.procs.at;
   const gpuMs = b.gpu.at - a.gpu.at;
   const ncpu = b.cores.length;
-  const groups = new Map<string, Proc[]>();
+  const procs: Proc[] = [];
   for (const [pid, u] of b.procs.usage) {
     const info = infos.get(pid);
     if (!info) continue;
     const was = a.procs.usage.get(pid);
     const gpuWas = a.gpu.byPid.get(pid);
     const gpuNow = b.gpu.byPid.get(pid);
-    const proc = {
-      pid,
-      name: info.label,
-      cpu: was ? (Math.max(0, u.cpuMs - was.cpuMs) / cpuMs / ncpu) * 100 : 0,
-      mem: u.mem,
-      gpu: gpuWas != null && gpuNow != null ? (Math.max(0, gpuNow - gpuWas) / gpuMs) * 100 : 0,
-    };
-    const list = groups.get(info.group);
-    if (list) list.push(proc);
-    else groups.set(info.group, [proc]);
+    const cpu = was ? (Math.max(0, u.cpuMs - was.cpuMs) / cpuMs / ncpu) * 100 : 0;
+    const gpu = gpuWas != null && gpuNow != null ? (Math.max(0, gpuNow - gpuWas) / gpuMs) * 100 : 0;
+    procs.push([pid, info.ppid, info.label, info.group, round(cpu), u.mem, round(gpu)]);
   }
   const cores = b.cores.map((c, i) => {
     const all = c.all - a.cores[i].all;
     return all > 0 ? ((c.busy - a.cores[i].busy) / all) * 100 : 0;
   });
-  const sum = (l: Proc[], k: "cpu" | "mem" | "gpu") => l.reduce((t, p) => t + p[k], 0);
   return {
     host: os.hostname().replace(/\.local$/, ""),
     chip: os.cpus()[0].model,
     cpu: { used: cores.reduce((x, y) => x + y, 0) / ncpu, cores, load: os.loadavg()[0] },
     mem: b.mem,
     gpu: { used: b.gpu.util, mem: b.gpu.mem, cores: b.gpu.cores },
-    apps: [...groups].map(([name, l]) => {
-      const keep = new Set<Proc>();
-      for (const k of ["cpu", "mem", "gpu"] as const)
-        for (const p of [...l].sort((x, y) => y[k] - x[k]).slice(0, 6)) keep.add(p);
-      return { name, count: l.length, cpu: sum(l, "cpu"), mem: sum(l, "mem"), gpu: sum(l, "gpu"), procs: [...keep] };
-    }),
+    procs,
   };
 }
 

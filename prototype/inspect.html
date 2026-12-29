@@ -39,28 +39,36 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 #bar.focus .seg:not(.hot){opacity:.3}
 #limit{position:absolute;top:-6px;height:64px;border-left:2px solid var(--foreground);transition:left .5s}
 #limitText,#zero{position:absolute;top:60px;left:0;white-space:nowrap;font-size:.86em}
-.row,.head,.proc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 8ch 8ch 8ch;gap:0 14px;align-items:center;padding:0 12px}
+.row,.head{display:grid;grid-template-columns:var(--cols,minmax(0,1.3fr) minmax(0,1fr)) 8ch 8ch 8ch;gap:0 14px;align-items:center;padding:0 12px}
+#listwrap.tree{--cols:minmax(0,3.4fr) minmax(0,1fr)}
+#views{display:flex;gap:22px;padding:0 12px 14px}
+#views button{color:var(--muted-foreground);padding-bottom:4px;border-bottom:2px solid transparent}
+#views button:hover{color:var(--foreground)}
+#views button[aria-pressed=true]{color:var(--foreground);border-color:var(--accent)}
+#trail{padding:0 12px 14px;line-height:1.7}
+#trail button{color:var(--muted-foreground)}
+#trail button:hover{color:var(--foreground);text-decoration:underline}
+#trail i{font-style:normal;color:var(--muted-foreground);opacity:.6;padding:0 .7ch}
+#trail b{font-weight:600}
 .head>*{font-size:.86em}
 .head{padding-bottom:8px;border-bottom:1px solid var(--border)}
 .head button{text-align:right}.head>span{grid-column:span 2}
 .head button:hover,.head button[aria-pressed=true]{color:var(--foreground)}
 .row{width:100%;height:36px;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent)}
-.row:hover,.row.hot,.row[aria-expanded=true]{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
-.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row:hover,.row.hot{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
+.row.sub{height:28px;border-color:transparent}
+.row.sub .track{height:3px}
+.row.flat{cursor:default}
+.name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:var(--indent,0)}
+.pre,.quiet .label{color:var(--muted-foreground)}
 .icon{display:inline-block;width:20px;height:20px;margin-right:10px;vertical-align:-5px;background:center/contain no-repeat}
 .count{font-size:.86em;margin-left:8px}
 .track{height:6px;background:color-mix(in srgb,var(--foreground) 6%,transparent)}
 .meter{display:block;height:100%;background:var(--tint,color-mix(in srgb,var(--foreground) 40%,var(--background)));transition:width .5s}
 .num{text-align:right;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
 .num.on{color:var(--foreground);font-weight:600}
-.procs{padding:6px 0 10px;background:color-mix(in srgb,var(--foreground) 2.5%,transparent)}
-.proc{height:26px}.proc>*{font-size:.92em}
-.proc .name{padding-left:30px}
-.proc .track{height:3px}
-#more{padding:12px}
-#more:hover{color:var(--foreground)}
 #notice{margin:0}
-@media(max-width:620px){.tab{padding:12px 12px 0}.tab svg{width:calc(100% + 24px);margin:10px -12px 0;height:36px}.tab .big{font-size:1.8em}.row,.head,.proc{grid-template-columns:minmax(0,1fr) 7ch 7ch 6ch;gap:0 8px;padding:0 8px}.track,.count{display:none}.head>span{grid-column:auto}}
+@media(max-width:620px){.tab{padding:12px 12px 0}.tab svg{width:calc(100% + 24px);margin:10px -12px 0;height:36px}.tab .big{font-size:1.8em}.row,.head{grid-template-columns:minmax(0,1fr) 7ch 7ch 6ch;gap:0 8px;padding:0 8px}.track{display:none}.head>span{grid-column:auto}}
 html[data-fullscreen] #app{height:var(--screen-height);padding:24px 28px}
 html[data-fullscreen] #listwrap{flex:1;min-height:0;overflow:auto}
 html[data-fullscreen] .head{position:sticky;top:0;background:var(--background);z-index:1}
@@ -74,9 +82,10 @@ html[data-fullscreen] .head{position:sticky;top:0;background:var(--background);z
     <div id="barwrap"><div id="bar"></div><span id="zero" class="muted">0</span><i id="limit"></i><span id="limitText" class="muted"></span></div>
   </section>
   <section id="listwrap">
+    <div id="views"></div>
+    <div id="trail" hidden></div>
     <div class="head muted" id="head"></div>
     <div id="list"></div>
-    <button id="more" class="muted"></button>
   </section>
 </div>
 
@@ -113,7 +122,8 @@ const KEYS = ["cpu", "mem", "gpu"];
 const LABEL = { cpu: "CPU", mem: "Memory", gpu: "GPU" };
 const show = (k, n) => k === "mem" ? bytes(n) : pct(n);
 
-let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null;
+let key = "mem", sample = null, hot = null, open = null, all = false, frozen = null, view = "apps", root = 1, trail = [];
+const opened = new Set(), unfolded = new Set();
 const tints = new Map(), icons = {};
 // An app keeps its color for good. The biggest users of each resource get one first, the rest stay gray.
 function assignTints(s) {
@@ -138,38 +148,55 @@ for (const k of KEYS) {
 $("head").append(el("span", "", "App"));
 for (const k of KEYS) { const b = el("button", "", LABEL[k]); b.onclick = () => pick(k); heads[k] = b; $("head").append(b); }
 function pick(k) { key = k; frozen = null; for (const e of segs.values()) e.remove(); segs.clear(); draw(); }
-$("more").onclick = () => { all = !all; draw(); };
+const views = {};
+// fixme: placeholder copy
+for (const [id, text] of [["apps", "Apps"], ["tree", "Process tree"]]) {
+  const b = el("button", "", text); b.onclick = () => { view = id; root = 1; trail = []; frozen = null; draw(); };
+  views[id] = b; $("views").append(b);
+}
 // Rows hold still while the pointer is on them so they can be read and clicked
-$("list").onpointerenter = () => { frozen = ranked().map((a) => a.name); };
+$("list").onpointerenter = () => { frozen = new Map([...rows.keys()].map((id, i) => [id, i])); };
 $("list").onpointerleave = () => { frozen = null; setHot(null); draw(); };
 
 function setHot(name) {
   hot = name;
   $("bar").classList.toggle("focus", segs.has(hot));
   for (const [n, s] of segs) s.classList.toggle("hot", n === hot);
-  for (const [n, r] of rows) r.btn.classList.toggle("hot", n === hot);
+  for (const r of rows.values()) r.btn.classList.toggle("hot", hot != null && r.group === hot);
 }
 
-function ranked() {
-  const list = [...sample.apps].sort((a, b) => b[key] - a[key]);
-  if (!frozen) return list;
-  const at = new Map(frozen.map((n, i) => [n, i]));
-  return list.sort((a, b) => (at.get(a.name) ?? 1e9) - (at.get(b.name) ?? 1e9));
-}
+// Biggest first, except that rows already on screen keep their order while the pointer is on the list
+const order = (list, id) => {
+  list.sort((a, b) => b[key] - a[key]);
+  return frozen ? list.sort((a, b) => (frozen.get(id(a)) ?? 1e9) - (frozen.get(id(b)) ?? 1e9)) : list;
+};
+const ranked = () => order([...sample.apps], (a) => a.name);
 
 function accept(s) {
-  // Average CPU and GPU over a few samples so the ranking doesn't flicker
-  for (const a of s.apps) {
-    const was = smooth.get(a.name);
-    if (was) for (const k of ["cpu", "gpu"]) {
-      const raw = a[k];
-      a[k] = (was[k] + raw) / 2;
-      // Scale its processes too, so they never add up to more than the app
-      if (raw > 0) for (const p of a.procs) p[k] *= a[k] / raw;
-    }
+  s.byPid = new Map();
+  const apps = new Map();
+  for (const [pid, ppid, name, group, cpu, mem, gpu] of s.procs) {
+    // Average CPU and GPU over a few samples so the ranking doesn't flicker
+    const was = smooth.get(pid);
+    const p = { pid, ppid, name, group, cpu: was ? (was.cpu + cpu) / 2 : cpu, mem, gpu: was ? (was.gpu + gpu) / 2 : gpu, kids: [] };
+    s.byPid.set(pid, p);
+    let a = apps.get(group);
+    if (!a) apps.set(group, a = { name: group, procs: [], cpu: 0, mem: 0, gpu: 0 });
+    a.procs.push(p);
+    for (const k of KEYS) a[k] += p[k];
   }
   smooth.clear();
-  for (const a of s.apps) smooth.set(a.name, { cpu: a.cpu, gpu: a.gpu });
+  for (const p of s.byPid.values()) {
+    smooth.set(p.pid, p);
+    if (p.pid !== 1) (s.byPid.get(p.ppid) ?? s.byPid.get(1))?.kids.push(p);
+  }
+  // Everything a process started, added to what it uses itself
+  const total = (p) => {
+    p.all = { cpu: p.cpu, mem: p.mem, gpu: p.gpu, count: 0 };
+    for (const c of p.kids) { total(c); for (const k of KEYS) p.all[k] += c.all[k]; p.all.count += c.all.count + 1; }
+  };
+  if (s.byPid.has(1)) total(s.byPid.get(1));
+  s.apps = [...apps.values()];
   s.sum = Object.fromEntries(KEYS.map((k) => [k, s.apps.reduce((t, a) => t + a[k], 0)]));
   // The driver's own GPU figure is instantaneous and jumps, so use measured GPU time
   s.used = { cpu: s.cpu.used, mem: s.mem.used, gpu: Math.min(100, s.sum.gpu) };
@@ -211,7 +238,13 @@ function draw() {
   }
   const list = ranked();
   const top = [...s.apps].sort((a, b) => b[key] - a[key])[0];
-  drawSentence(s, top); drawBar(s, list); drawList(list);
+  drawSentence(s, top); drawBar(s, list);
+  renderRows(view === "apps" ? appRows(list) : treeRows());
+  drawTrail();
+  $("listwrap").classList.toggle("tree", view === "tree");
+  for (const v in views) views[v].setAttribute("aria-pressed", v === view);
+  // fixme: placeholder copy
+  $("head").firstChild.textContent = view === "apps" ? "App" : "Process, with everything it started";
   setHot(hot);
 }
 
@@ -252,7 +285,7 @@ function drawBar(s, list) {
       if (!p.rest) {
         e.onpointerenter = () => setHot(p.id);
         e.onpointerleave = () => setHot(null);
-        e.onclick = () => { open = open === p.id ? null : p.id; draw(); };
+        e.onclick = () => { view = "apps"; open = open === p.id ? null : p.id; draw(); };
       }
       segs.set(p.id, e); $("bar").append(e);
     }
@@ -283,51 +316,126 @@ function measure(text) {
 function cells(into, item) {
   KEYS.forEach((k, i) => { into[i].textContent = show(k, item[k]); into[i].className = "num" + (k === key ? " on" : ""); });
 }
-function drawList(list) {
-  const LIMIT = 10;
-  const shown = all ? list : list.slice(0, LIMIT);
-  if (open && !shown.some((a) => a.name === open)) { const a = list.find((x) => x.name === open); if (a) shown.push(a); }
-  const max = Math.max(...list.map((a) => a[key]), key === "mem" ? 1 : 5);
-  const names = new Set(shown.map((a) => a.name));
-  for (const [n, r] of rows) if (!names.has(n)) { r.box.remove(); rows.delete(n); }
-  shown.forEach((a, i) => {
-    let r = rows.get(a.name);
-    if (!r) {
-      const box = el("div"), btn = el("button", "row"), track = el("span", "track"), meter = el("i", "meter"), name = el("span", "name"), count = el("span", "count muted");
-      const nums = KEYS.map(() => el("span", "num"));
-      track.append(meter); const icon = el("i", "icon"); name.append(icon, a.name, count);
-      btn.append(name, track, ...nums);
-      btn.onclick = () => { open = open === a.name ? null : a.name; draw(); };
-      btn.onpointerenter = () => setHot(a.name);
-      const procs = el("div", "procs");
-      box.append(btn, procs);
-      r = { box, btn, icon, meter, count, nums, procs }; rows.set(a.name, r);
+const pick3 = (x) => ({ cpu: x.cpu, mem: x.mem, gpu: x.gpu });
+
+function appRows(list) {
+  const LIMIT = 10, out = [];
+  const shown = all ? list : list.filter((a, i) => i < LIMIT || a.name === open);
+  for (const a of shown) {
+    const n = a.procs.length;
+    // fixme: placeholder copy
+    out.push({ id: a.name, group: a.name, name: a.name, note: n > 1 ? `${n} processes` : "", icon: icons[a.name], vals: a,
+      act: () => { open = open === a.name ? null : a.name; draw(); } });
+    if (open !== a.name) continue;
+    const procs = order([...a.procs], (p) => "p" + p.pid);
+    const max = unfolded.has(a.name) ? Infinity : 6;
+    for (const p of procs.slice(0, max)) {
+      const parent = sample.byPid.get(p.ppid);
+      // fixme: placeholder copy
+      out.push({ id: "p" + p.pid, group: a.name, depth: 1, sub: true, name: p.name, note: parent && p.ppid !== 1 ? `${p.pid}, started by ${parent.name}` : String(p.pid), vals: p, act: () => focus(p.pid) });
     }
     // fixme: placeholder copy
-    r.count.textContent = a.count > 1 ? `${a.count} processes` : "";
-    r.meter.style.width = a[key] / max * 100 + "%";
-    cells(r.nums, a); paint(r.box, a.name);
-    r.icon.hidden = !icons[a.name];
-    if (icons[a.name] && !r.icon.style.backgroundImage) r.icon.style.backgroundImage = `url(data:image/png;base64,${icons[a.name]})`;
-    const isOpen = open === a.name;
-    r.btn.setAttribute("aria-expanded", isOpen);
-    r.procs.hidden = !isOpen;
-    if (isOpen) {
-      const ps = [...a.procs].sort((x, y) => y[key] - x[key]).slice(0, 6);
-      r.procs.replaceChildren(...ps.map((p) => {
-        const line = el("div", "proc"), name = el("span", "name"), nums = KEYS.map(() => el("span"));
-        name.append(p.name, el("span", "count muted", p.pid));
-        const track = el("span", "track"), meter = el("i", "meter"); meter.style.width = p[key] / max * 100 + "%"; track.append(meter);
-        line.append(name, track, ...nums); cells(nums, p); return line;
-      }));
-      // fixme: placeholder copy
-      if (a.count > ps.length) { const l = el("div", "proc muted"); l.append(el("span", "name", `${a.count - ps.length} more`)); r.procs.append(l); }
-    }
-    if ($("list").children[i] !== r.box) $("list").insertBefore(r.box, $("list").children[i] ?? null);
-  });
-  $("more").hidden = list.length <= LIMIT;
+    if (n > max) out.push({ id: "m" + a.name, group: a.name, depth: 1, sub: true, quiet: true, name: `${n - max} more`, act: () => { unfolded.add(a.name); draw(); } });
+  }
   // fixme: placeholder copy
-  $("more").textContent = all ? "Show fewer" : `Show ${list.length - LIMIT} more`;
+  if (list.length > LIMIT) out.push({ id: "\0more", quiet: true, name: all ? "Show fewer" : `Show ${list.length - LIMIT} more`, act: () => { all = !all; draw(); } });
+  return out;
+}
+
+const chain = (pid) => { const up = []; for (let p = sample.byPid.get(pid); p && !up.includes(p); p = sample.byPid.get(p.ppid)) up.unshift(p); return up; };
+function focus(pid) {
+  view = "tree"; root = pid; frozen = null;
+  // Open the way down to it, so stepping up the trail keeps it in sight
+  for (const p of chain(pid)) opened.add(p.pid);
+  draw();
+}
+
+const SHELL = /^(login|zsh|bash|sh|fish|sudo|env)$/;
+function treeRows() {
+  // The process in view may have ended, so fall back to the closest parent still running
+  while (root !== 1 && !sample.byPid.has(root)) root = trail.pop() ?? 1;
+  trail = chain(root).slice(0, -1).map((p) => p.pid);
+  const out = [], top = sample.byPid.get(root);
+  if (!top) return out;
+  const order2 = (kids) => {
+    const list = kids.map((p) => ({ p, ...pick3(p.all) }));
+    return order(list, (x) => "t" + x.p.pid).map((x) => x.p);
+  };
+  const children = (p, depth) => {
+    const kids = order2(p.kids);
+    const max = unfolded.has(p.pid) ? Infinity : depth ? 8 : 12;
+    let hidden = 0;
+    kids.forEach((c, i) => { if (i < max || opened.has(c.pid)) node(c, depth); else hidden++; });
+    // fixme: placeholder copy
+    if (hidden) out.push({ id: "tm" + p.pid, depth, sub: depth > 0, quiet: true, name: `${hidden} more`, act: () => { unfolded.add(p.pid); draw(); } });
+  };
+  const node = (first, depth) => {
+    // Fold shells that only wrap one command into that command's row
+    let p = first; const pre = [];
+    while (SHELL.test(p.name) && p.kids.length === 1) { pre.push(p.name); p = p.kids[0]; }
+    const isOpen = opened.has(p.pid) && p.kids.length > 0;
+    const parent = sample.byPid.get(p.ppid);
+    // fixme: placeholder copy
+    out.push({ id: "t" + first.pid, group: p.group, depth, sub: depth > 0, pre: pre.length ? pre.join(" › ") + " › " : "", name: p.name,
+      icon: parent?.group !== p.group ? icons[p.group] : null,
+      note: `${p.pid}${p.all.count ? `, started ${p.all.count}` : ""}`, vals: first.all, flat: !p.kids.length, expanded: p.kids.length ? isOpen : null,
+      act: () => { if (!p.kids.length) return; if (isOpen) opened.delete(p.pid); else opened.add(p.pid); draw(); } });
+    if (!isOpen) return;
+    // fixme: placeholder copy
+    out.push({ id: "s" + p.pid, group: p.group, depth: depth + 1, sub: true, quiet: true, flat: true, name: "itself", vals: p });
+    children(p, depth + 1);
+  };
+  if (root === 1) children(top, 0); else node(top, 0);
+  return out;
+}
+
+function drawTrail() {
+  const on = view === "tree" && root !== 1;
+  $("trail").hidden = !on;
+  if (!on) return;
+  const parts = [];
+  for (const p of chain(root)) {
+    if (parts.length) parts.push(el("i", "", "›"));
+    if (p.pid === root) { parts.push(el("b", "", p.name)); continue; }
+    const b = el("button", "", p.name); b.title = String(p.pid);
+    b.onclick = () => { root = p.pid; frozen = null; draw(); };
+    parts.push(b);
+  }
+  // Rebuilding under the pointer would swallow clicks
+  const sig = chain(root).map((p) => p.pid + p.name).join();
+  if ($("trail").dataset.sig !== sig) { $("trail").dataset.sig = sig; $("trail").replaceChildren(...parts); }
+}
+
+function renderRows(items) {
+  const max = Math.max(...items.map((x) => x.vals?.[key] ?? 0), key === "mem" ? 1 : 5);
+  const ids = new Set(items.map((x) => x.id));
+  for (const [id, r] of rows) if (!ids.has(id)) { r.btn.remove(); rows.delete(id); }
+  items.forEach((x, i) => {
+    let r = rows.get(x.id);
+    if (!r) {
+      const btn = el("button"), name = el("span", "name"), icon = el("i", "icon"), pre = el("span", "pre"), label = el("span", "label"), note = el("span", "count muted");
+      const track = el("span", "track"), meter = el("i", "meter"), nums = KEYS.map(() => el("span"));
+      name.append(icon, pre, label, note); track.append(meter); btn.append(name, track, ...nums);
+      r = { btn, name, icon, pre, label, note, track, meter, nums };
+      btn.onclick = () => r.act?.();
+      btn.onpointerenter = () => setHot(r.group ?? null);
+      rows.set(x.id, r);
+    }
+    r.act = x.act; r.group = x.group;
+    r.btn.className = "row" + (x.sub ? " sub" : "") + (x.quiet ? " quiet" : "") + (x.flat ? " flat" : "");
+    if (x.expanded != null) r.btn.setAttribute("aria-expanded", x.expanded); else r.btn.removeAttribute("aria-expanded");
+    r.name.style.setProperty("--indent", Math.min(x.depth ?? 0, 10) * 24 + "px");
+    r.pre.textContent = x.pre ?? ""; r.label.textContent = x.name; r.note.textContent = x.note ?? "";
+    r.name.title = (x.pre ?? "") + x.name + (x.note ? " " + x.note : "");
+    r.icon.hidden = !x.icon;
+    if (x.icon && !r.icon.style.backgroundImage) r.icon.style.backgroundImage = `url(data:image/png;base64,${x.icon})`;
+    if (x.group) paint(r.btn, x.group);
+    r.track.style.visibility = x.vals ? "" : "hidden";
+    if (x.vals) { r.meter.style.width = x.vals[key] / max * 100 + "%"; cells(r.nums, x.vals); }
+    if ($("list").children[i] !== r.btn) $("list").insertBefore(r.btn, $("list").children[i] ?? null);
+  });
+  // Keep the map in screen order, which is the order that gets frozen
+  for (const x of items) { const r = rows.get(x.id); rows.delete(x.id); rows.set(x.id, r); }
 }
 
 new ResizeObserver(() => sample && drawBar(sample, ranked())).observe($("bar"));
