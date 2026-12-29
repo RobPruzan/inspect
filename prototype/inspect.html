@@ -307,6 +307,7 @@ function drawList(list) {
     r.count.textContent = a.count > 1 ? `${a.count} processes` : "";
     r.meter.style.width = a[key] / max * 100 + "%";
     cells(r.nums, a); paint(r.box, a.name);
+    r.icon.hidden = !icons[a.name];
     if (icons[a.name] && !r.icon.style.backgroundImage) r.icon.style.backgroundImage = `url(data:image/png;base64,${icons[a.name]})`;
     const isOpen = open === a.name;
     r.btn.setAttribute("aria-expanded", isOpen);
